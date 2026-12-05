@@ -131,7 +131,7 @@ class IslandNotificationService : NotificationListenerService() {
         val root = island ?: LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            alpha = 1f
+            this.alpha = 1f
             elevation = dp(9).toFloat()
             setPadding(dp(12), dp(5), dp(12), dp(5))
         }
