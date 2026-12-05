@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
@@ -280,7 +281,7 @@ class IslandNotificationService : NotificationListenerService() {
                 val playback = controller?.playbackState
                 if (duration > 0L) {
                     val seek = SeekBar(this).apply {
-                        max = 1000
+                        setMax(1000)
                         progress = ((playback?.position ?: 0L).coerceIn(0L, duration) * 1000L / duration).toInt()
                         progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
                         thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
@@ -449,7 +450,8 @@ class IslandNotificationService : NotificationListenerService() {
 
     private fun activeMediaController(packageId: String): MediaController? {
         return try {
-            getActiveSessions(ComponentName(this, IslandNotificationService::class.java))
+            val manager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+            manager.getActiveSessions(ComponentName(this, IslandNotificationService::class.java))
                 .firstOrNull { it.packageName == packageId }
         } catch (_: Exception) { null }
     }
