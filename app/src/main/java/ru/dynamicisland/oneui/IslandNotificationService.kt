@@ -460,12 +460,12 @@ class IslandNotificationService : NotificationListenerService() {
         params.height = WindowManager.LayoutParams.WRAP_CONTENT
         params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         params.x = 0
-        params.y = -dp(126)
+        params.y = -dp(160)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             params.setBlurBehindRadius(dp(26))
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            params.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         island = root
         islandWindow = shell
@@ -476,12 +476,12 @@ class IslandNotificationService : NotificationListenerService() {
                 shell.scaleY = if (animate) 0.92f else 1f
                 manager.addView(shell, params)
                 if (animate) shell.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                    .setInterpolator(smooth).setDuration(560).withLayer().start()
+                     .setInterpolator(smooth).setDuration(680).withLayer().start()
             } else {
                 manager.updateViewLayout(shell, params)
                 if (animate && lastWidth != targetWidth) {
                     ValueAnimator.ofInt(params.width, targetWidth).apply {
-                        duration = 560
+                        duration = 680
                         interpolator = smooth
                         addUpdateListener { value ->
                             params.width = value.animatedValue as Int
@@ -498,7 +498,7 @@ class IslandNotificationService : NotificationListenerService() {
                     shell.scaleX = 0.97f
                     shell.scaleY = 0.97f
                     shell.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                        .setInterpolator(smooth).setDuration(480).withLayer().start()
+                         .setInterpolator(smooth).setDuration(600).withLayer().start()
                 }
             }
             lastWidth = targetWidth
