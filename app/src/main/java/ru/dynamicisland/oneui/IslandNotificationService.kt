@@ -1,6 +1,7 @@
 package ru.dynamicisland.oneui
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -25,6 +26,7 @@ class IslandNotificationService : NotificationListenerService() {
     private val handler = Handler(Looper.getMainLooper())
     private var wm: WindowManager? = null
     private var island: LinearLayout? = null
+    private var expanded = false
     private val notifications = LinkedHashMap<String, StatusBarNotification>()
     private val prefs get() = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
 
@@ -144,6 +146,10 @@ class IslandNotificationService : NotificationListenerService() {
         root.alpha = 1f
 
         val first = active.firstOrNull()
+        root.setOnClickListener {
+            expanded = !expanded
+            render()
+        }
         if (first == null) {
             root.addView(TextView(this).apply {
                 text = "●"
@@ -197,6 +203,41 @@ class IslandNotificationService : NotificationListenerService() {
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
                 }, LinearLayout.LayoutParams(dp(26), dp(30)))
+                if (expanded) {
+                    val actions = first.notification.actions.orEmpty()
+                    val controls = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER
+                    }
+                    actions.take(3).forEach { action ->
+                        controls.addView(TextView(this).apply {
+                            text = when {
+                                action.title?.toString()?.contains("next", true) == true ||
+                                    action.title?.toString()?.contains("впер", true) == true -> "»"
+                                action.title?.toString()?.contains("previous", true) == true ||
+                                    action.title?.toString()?.contains("назад", true) == true -> "«"
+                                else -> "▶Ⅱ"
+                            }
+                            setTextColor(Color.WHITE)
+                            textSize = 17f
+                            gravity = Gravity.CENTER
+                            setPadding(dp(9), dp(4), dp(9), dp(4))
+                            setOnClickListener {
+                                try { action.actionIntent?.send() } catch (_: PendingIntent.CanceledException) {}
+                            }
+                        })
+                    }
+                    root.addView(controls, LinearLayout.LayoutParams(-2, dp(34)).apply { marginStart = dp(4) })
+                }
+            } else if (expanded) {
+                val open = first.notification.contentIntent
+                root.addView(TextView(this).apply {
+                    text = "Открыть"
+                    setTextColor(Color.WHITE)
+                    textSize = 11f
+                    setPadding(dp(8), dp(4), dp(8), dp(4))
+                    setOnClickListener { try { open?.send() } catch (_: PendingIntent.CanceledException) {} }
+                })
             }
         }
 
@@ -216,7 +257,7 @@ class IslandNotificationService : NotificationListenerService() {
             }
         }
 
-        val expandedWidth = if (first == null) 118 else 230 + (active.size - 1) * 34
+        val expandedWidth = if (expanded) 330 else if (first == null) 118 else 230 + (active.size - 1) * 34
         val params = (root.layoutParams as? WindowManager.LayoutParams) ?: WindowManager.LayoutParams(
             dp(118), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
