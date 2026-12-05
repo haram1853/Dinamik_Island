@@ -106,7 +106,8 @@ class IslandNotificationService : NotificationListenerService() {
     }
 
     private fun trimLocked() {
-        val max = prefs.getInt("max_apps", 2).coerceIn(1, 3)
+        val selected = prefs.getString("selected_apps", "").orEmpty().split("|").filter { it.isNotBlank() }
+        val max = (selected.size.takeIf { it > 0 } ?: prefs.getInt("max_apps", 2)).coerceIn(1, 3)
         while (notifications.size > max) notifications.remove(notifications.keys.first())
     }
 
