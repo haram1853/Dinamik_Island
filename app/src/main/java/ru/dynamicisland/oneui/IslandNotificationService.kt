@@ -1,6 +1,7 @@
 package ru.dynamicisland.oneui
 
 import android.content.Context
+import android.app.Notification
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -32,6 +33,7 @@ class IslandNotificationService : NotificationListenerService() {
         activeNotifications.clear()
         getActiveNotifications()?.forEach { sbn ->
             if (sbn.packageName != packageName &&
+                !isCallNotification(sbn) &&
                 getSharedPreferences("island_settings", Context.MODE_PRIVATE)
                     .getBoolean(sbn.packageName, true)
             ) {
@@ -45,7 +47,11 @@ class IslandNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName) return
+        if (sbn.packageName == packageName || isCallNotification(sbn)) {
+            synchronized(activeNotifications) { activeNotifications.remove(sbn.packageName) }
+            mainHandler.post { renderIsland() }
+            return
+        }
         val enabled = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
             .getBoolean(sbn.packageName, true)
         if (!enabled) return
@@ -78,6 +84,7 @@ class IslandNotificationService : NotificationListenerService() {
         val events = synchronized(activeNotifications) {
             activeNotifications.values
                 .filter { notification ->
+                    !isCallNotification(notification) &&
                     getSharedPreferences("island_settings", Context.MODE_PRIVATE)
                         .getBoolean(notification.packageName, true)
                 }
@@ -173,6 +180,13 @@ class IslandNotificationService : NotificationListenerService() {
         } catch (_: Exception) {
             islandView = null
         }
+    }
+
+    private fun isCallNotification(sbn: StatusBarNotification): Boolean {
+        val notification = sbn.notification
+        val template = notification.extras?.getString(Notification.EXTRA_TEMPLATE).orEmpty()
+        return notification.category == Notification.CATEGORY_CALL ||
+            template.contains("CallStyle", ignoreCase = true)
     }
 
     private fun getAppLabel(packageId: String): String = try {
