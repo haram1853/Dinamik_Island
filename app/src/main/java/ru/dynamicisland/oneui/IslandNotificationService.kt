@@ -1,5 +1,7 @@
 package ru.dynamicisland.oneui
 
+import android.animation.LayoutTransition
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -27,6 +29,7 @@ class IslandNotificationService : NotificationListenerService() {
     private var wm: WindowManager? = null
     private var island: LinearLayout? = null
     private var expanded = false
+    private var lastWidth = 0
     private val notifications = LinkedHashMap<String, StatusBarNotification>()
     private val prefs get() = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
 
@@ -49,9 +52,7 @@ class IslandNotificationService : NotificationListenerService() {
         super.onListenerConnected()
         synchronized(notifications) {
             notifications.clear()
-            getActiveNotifications()?.forEach { sbn ->
-                if (isAllowed(sbn)) notifications[sbn.packageName] = sbn
-            }
+            getActiveNotifications()?.forEach { if (isAllowed(it)) notifications[it.packageName] = it }
             trimLocked()
         }
         handler.post { render() }
@@ -64,10 +65,7 @@ class IslandNotificationService : NotificationListenerService() {
             return
         }
         if (!isAllowed(sbn)) return
-        synchronized(notifications) {
-            notifications[sbn.packageName] = sbn
-            trimLocked()
-        }
+        synchronized(notifications) { notifications[sbn.packageName] = sbn; trimLocked() }
         handler.post { render() }
     }
 
@@ -110,7 +108,7 @@ class IslandNotificationService : NotificationListenerService() {
         val active = synchronized(notifications) {
             notifications.values.filter { isAllowed(it) && (mode != "media" || isMedia(it)) }.takeLast(max)
         }
-        if (active.isEmpty() && mode != "always") { hide(); return }
+        if (active.isEmpty() && mode != "always") { expanded = false; hide(); return }
 
         val opacity = prefs.getInt("island_opacity", 100).coerceIn(30, 100)
         val alpha = opacity * 255 / 100
@@ -127,146 +125,183 @@ class IslandNotificationService : NotificationListenerService() {
             else -> 38
         }
         val animate = prefs.getBoolean("animations", true)
+        val first = active.firstOrNull()
+        val media = first?.let { isMedia(it) } == true
 
-        // Reuse the same overlay window to prevent flicker and position jumps.
         val isNew = island == null
         val root = island ?: LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            this.alpha = 1f
-            elevation = dp(9).toFloat()
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            elevation = dp(10).toFloat()
+            clipToPadding = false
+            layoutTransition = LayoutTransition().apply {
+                setDuration(if (animate) 190 else 0)
+            }
         }
         root.removeAllViews()
         root.background = GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(corner).toFloat()
         }
-        root.minimumHeight = dp(38)
+        root.minimumHeight = dp(34)
         root.alpha = 1f
-
-        val first = active.firstOrNull()
         root.setOnClickListener {
             expanded = !expanded
             render()
         }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(26)
+        }
         if (first == null) {
-            root.addView(TextView(this).apply {
+            header.addView(TextView(this).apply {
                 text = "●"
                 setTextColor(Color.WHITE)
-                textSize = 13f
+                textSize = 12f
             })
-            root.addView(TextView(this).apply {
+            header.addView(TextView(this).apply {
                 text = "  Dynamic Island"
                 setTextColor(Color.WHITE)
-                textSize = 12f
+                textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
             })
         } else {
             val icon = ImageView(this).apply {
-                setImageDrawable(first.notification.smallIcon?.loadDrawable(this@IslandNotificationService))
+                try { setImageDrawable(first.notification.smallIcon?.loadDrawable(this@IslandNotificationService)) }
+                catch (_: Exception) { setImageDrawable(packageManager.getApplicationIcon(first.packageName)) }
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
-            root.addView(icon, LinearLayout.LayoutParams(dp(22), dp(22)))
-            val textColumn = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(8), 0)
-            }
+            header.addView(icon, LinearLayout.LayoutParams(dp(20), dp(20)))
             val extras = first.notification.extras
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
                 ?.takeIf { it.isNotBlank() } ?: appName(first.packageName)
-            val message = if (isMedia(first)) {
-                listOfNotNull(
-                    extras.getCharSequence("android.title")?.toString(),
-                    extras.getCharSequence("android.text")?.toString()
-                ).distinct().joinToString(" · ").takeIf { it.isNotBlank() } ?: appName(first.packageName)
-            } else extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-            textColumn.addView(TextView(this).apply {
+            val subtitle = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            val titleColumn = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(7), 0, dp(5), 0)
+            }
+            titleColumn.addView(TextView(this).apply {
                 text = title
                 setTextColor(Color.WHITE)
-                textSize = 12f * scale
+                textSize = 11f * scale
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
             })
-            if (message.isNotBlank() && message != title) textColumn.addView(TextView(this).apply {
-                text = message
-                setTextColor(Color.LTGRAY)
-                textSize = 10f * scale
-                maxLines = 1
-            })
-            root.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
-            if (isMedia(first)) {
-                root.addView(TextView(this).apply {
+            if (expanded && subtitle.isNotBlank() && subtitle != title) {
+                titleColumn.addView(TextView(this).apply {
+                    text = subtitle
+                    setTextColor(Color.LTGRAY)
+                    textSize = 9f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+            }
+            header.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f))
+            if (media) {
+                header.addView(TextView(this).apply {
                     text = "♫"
-                    textSize = 19f
+                    textSize = 17f
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
-                }, LinearLayout.LayoutParams(dp(26), dp(30)))
-                if (expanded) {
-                    val actions = first.notification.actions.orEmpty()
-                    val controls = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER
-                    }
-                    actions.take(3).forEach { action ->
-                        controls.addView(TextView(this).apply {
-                            text = when {
-                                action.title?.toString()?.contains("next", true) == true ||
-                                    action.title?.toString()?.contains("впер", true) == true -> "»"
-                                action.title?.toString()?.contains("previous", true) == true ||
-                                    action.title?.toString()?.contains("назад", true) == true -> "«"
-                                else -> "▶Ⅱ"
-                            }
-                            setTextColor(Color.WHITE)
-                            textSize = 17f
-                            gravity = Gravity.CENTER
-                            setPadding(dp(9), dp(4), dp(9), dp(4))
-                            setOnClickListener {
-                                try { action.actionIntent?.send() } catch (_: PendingIntent.CanceledException) {}
-                            }
-                        })
-                    }
-                    root.addView(controls, LinearLayout.LayoutParams(-2, dp(34)).apply { marginStart = dp(4) })
-                }
+                }, LinearLayout.LayoutParams(dp(24), dp(24)))
             } else if (expanded) {
-                val open = first.notification.contentIntent
-                root.addView(TextView(this).apply {
+                header.addView(TextView(this).apply {
                     text = "Открыть"
                     setTextColor(Color.WHITE)
-                    textSize = 11f
-                    setPadding(dp(8), dp(4), dp(8), dp(4))
-                    setOnClickListener { try { open?.send() } catch (_: PendingIntent.CanceledException) {} }
+                    textSize = 10f
+                    setPadding(dp(5), dp(5), dp(5), dp(5))
+                    setOnClickListener { sendIntent(first.notification.contentIntent) }
+                })
+            }
+        }
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+
+        if (expanded) {
+            if (media && first != null) {
+                root.addView(View(this).apply { setBackgroundColor(Color.rgb(65, 65, 68)) },
+                    LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(5); bottomMargin = dp(4) })
+                val actions = first.notification.actions.orEmpty()
+                val controls = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                val usable = actions.filter { it.actionIntent != null }.take(3)
+                if (usable.isEmpty()) {
+                    controls.addView(TextView(this).apply {
+                        text = "Открой приложение, чтобы управлять воспроизведением"
+                        textSize = 10f
+                        setTextColor(Color.LTGRAY)
+                        gravity = Gravity.CENTER
+                    })
+                } else {
+                    usable.forEachIndexed { index, action ->
+                        val label = action.title?.toString().orEmpty()
+                        val glyph = when {
+                            label.contains("next", true) || label.contains("впер", true) -> "»"
+                            label.contains("previous", true) || label.contains("назад", true) -> "«"
+                            label.contains("pause", true) || label.contains("пау", true) -> "Ⅱ"
+                            label.contains("play", true) || label.contains("восп", true) -> "▶"
+                            index == 0 -> "«"
+                            index == 1 -> "▶Ⅱ"
+                            else -> "»"
+                        }
+                        controls.addView(TextView(this).apply {
+                            text = glyph
+                            textSize = if (glyph == "▶Ⅱ") 19f else 23f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.WHITE)
+                            gravity = Gravity.CENTER
+                            background = rounded(Color.rgb(42, 42, 46), 24)
+                            setOnClickListener { sendIntent(action.actionIntent) }
+                        }, LinearLayout.LayoutParams(dp(48), dp(38)).apply {
+                            marginStart = dp(8); marginEnd = dp(8)
+                        })
+                    }
+                }
+                root.addView(controls, LinearLayout.LayoutParams(-1, dp(42)))
+                root.addView(TextView(this).apply {
+                    text = "Управление воспроизведением"
+                    textSize = 9f
+                    setTextColor(Color.GRAY)
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(-1, dp(14)))
+            } else if (first != null) {
+                val text = first.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+                if (text.isNotBlank()) root.addView(TextView(this).apply {
+                    this.text = text
+                    textSize = 10f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(26), dp(3), dp(4), dp(5))
+                    maxLines = 2
                 })
             }
         }
 
-        if (active.size > 1) {
+        if (active.size > 1 && !expanded) {
             active.drop(1).forEach { sbn ->
                 val dot = ImageView(this).apply {
                     setImageDrawable(packageManager.getApplicationIcon(sbn.packageName))
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(Color.rgb(42, 42, 45))
-                    }
-                    setPadding(dp(6), dp(6), dp(6), dp(6))
-                    contentDescription = appName(sbn.packageName)
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(42, 42, 45)) }
+                    setPadding(dp(5), dp(5), dp(5), dp(5))
                 }
-                root.addView(dot, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(5) })
+                header.addView(dot, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(4) })
             }
         }
 
-        val expandedWidth = if (expanded) 330 else if (first == null) 118 else 230 + (active.size - 1) * 34
+        val targetWidth = dp(if (expanded) 292 else if (first == null) 118 else 154 + (active.size - 1) * 25)
         val params = (root.layoutParams as? WindowManager.LayoutParams) ?: WindowManager.LayoutParams(
-            dp(118), WindowManager.LayoutParams.WRAP_CONTENT,
+            targetWidth, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             android.graphics.PixelFormat.TRANSLUCENT
         )
-        params.width = dp(expandedWidth.coerceAtMost(300))
+        params.width = if (isNew || !animate) targetWidth else lastWidth.takeIf { it > 0 } ?: targetWidth
         params.height = WindowManager.LayoutParams.WRAP_CONTENT
         params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         params.x = 0
@@ -276,10 +311,41 @@ class IslandNotificationService : NotificationListenerService() {
         }
         island = root
         try {
-            if (isNew) manager.addView(root, params) else manager.updateViewLayout(root, params)
+            if (isNew) {
+                root.scaleX = if (animate) 0.88f else 1f
+                root.scaleY = if (animate) 0.88f else 1f
+                manager.addView(root, params)
+                if (animate) root.animate().scaleX(1f).scaleY(1f).setDuration(210).start()
+            } else {
+                manager.updateViewLayout(root, params)
+                if (animate && lastWidth != targetWidth) {
+                    ValueAnimator.ofInt(params.width, targetWidth).apply {
+                        duration = 190
+                        addUpdateListener { value ->
+                            params.width = value.animatedValue as Int
+                            try { manager.updateViewLayout(root, params) } catch (_: Exception) {}
+                        }
+                        start()
+                    }
+                } else {
+                    params.width = targetWidth
+                    manager.updateViewLayout(root, params)
+                }
+                if (animate) root.animate().scaleX(1f).scaleY(1f).setDuration(190).start()
+            }
+            lastWidth = targetWidth
         } catch (_: Exception) {
             if (isNew) island = null
         }
+    }
+
+    private fun sendIntent(intent: PendingIntent?) {
+        try { intent?.send() } catch (_: PendingIntent.CanceledException) {}
+    }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
     }
 
     private fun appName(packageId: String): String = try {
@@ -289,8 +355,9 @@ class IslandNotificationService : NotificationListenerService() {
     private fun hide() {
         val old = island ?: return
         island = null
+        lastWidth = 0
         if (prefs.getBoolean("animations", true)) {
-            old.animate().alpha(0f).setDuration(170)
+            old.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(160)
                 .withEndAction { try { wm?.removeView(old) } catch (_: Exception) {} }.start()
         } else {
             try { wm?.removeView(old) } catch (_: Exception) {}
@@ -300,6 +367,7 @@ class IslandNotificationService : NotificationListenerService() {
     private fun removeNow() {
         val old = island ?: return
         island = null
+        lastWidth = 0
         old.animate().cancel()
         try { wm?.removeViewImmediate(old) } catch (_: Exception) {}
     }
