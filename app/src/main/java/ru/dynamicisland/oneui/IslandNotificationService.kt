@@ -30,7 +30,7 @@ class IslandNotificationService : NotificationListenerService() {
         super.onListenerConnected()
         // Restore notifications that were already active when Android connected the listener.
         activeNotifications.clear()
-        activeNotifications().orEmpty().forEach { sbn ->
+        getActiveNotifications()?.forEach { sbn ->
             if (sbn.packageName != packageName &&
                 getSharedPreferences("island_settings", Context.MODE_PRIVATE)
                     .getBoolean(sbn.packageName, true)
