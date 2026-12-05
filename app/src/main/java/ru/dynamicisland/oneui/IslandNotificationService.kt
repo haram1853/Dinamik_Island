@@ -26,6 +26,24 @@ class IslandNotificationService : NotificationListenerService() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
     }
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        // Restore notifications that were already active when Android connected the listener.
+        activeNotifications.clear()
+        activeNotifications().orEmpty().forEach { sbn ->
+            if (sbn.packageName != packageName &&
+                getSharedPreferences("island_settings", Context.MODE_PRIVATE)
+                    .getBoolean(sbn.packageName, true)
+            ) {
+                activeNotifications[sbn.key] = sbn
+            }
+        }
+        while (activeNotifications.size > 2) {
+            activeNotifications.remove(activeNotifications.keys.first())
+        }
+        mainHandler.post { renderIsland() }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
         val enabled = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
@@ -53,7 +71,9 @@ class IslandNotificationService : NotificationListenerService() {
         val settings = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
         val showSecond = settings.getBoolean("show_second", true)
         val events = synchronized(activeNotifications) {
-            activeNotifications.values.toList().takeLast(if (showSecond) 2 else 1)
+            activeNotifications.values.toList()
+                .distinctBy { it.packageName }
+                .takeLast(if (showSecond) 2 else 1)
         }
         if (events.isEmpty()) return
 
