@@ -35,7 +35,7 @@ class IslandNotificationService : NotificationListenerService() {
                 getSharedPreferences("island_settings", Context.MODE_PRIVATE)
                     .getBoolean(sbn.packageName, true)
             ) {
-                activeNotifications[sbn.key] = sbn
+                activeNotifications[sbn.packageName] = sbn
             }
         }
         while (activeNotifications.size > 2) {
@@ -50,7 +50,7 @@ class IslandNotificationService : NotificationListenerService() {
             .getBoolean(sbn.packageName, true)
         if (!enabled) return
         synchronized(activeNotifications) {
-            activeNotifications[sbn.key] = sbn
+            activeNotifications[sbn.packageName] = sbn
             while (activeNotifications.size > 2) {
                 activeNotifications.remove(activeNotifications.keys.first())
             }
@@ -59,7 +59,12 @@ class IslandNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        synchronized(activeNotifications) { activeNotifications.remove(sbn.key) }
+        synchronized(activeNotifications) {
+            // Ignore removal callbacks for an older notification replaced by a newer one.
+            if (activeNotifications[sbn.packageName]?.key == sbn.key) {
+                activeNotifications.remove(sbn.packageName)
+            }
+        }
         mainHandler.post { renderIsland() }
     }
 
@@ -71,8 +76,12 @@ class IslandNotificationService : NotificationListenerService() {
         val settings = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
         val showSecond = settings.getBoolean("show_second", true)
         val events = synchronized(activeNotifications) {
-            activeNotifications.values.toList()
-                .distinctBy { it.packageName }
+            activeNotifications.values
+                .filter { notification ->
+                    getSharedPreferences("island_settings", Context.MODE_PRIVATE)
+                        .getBoolean(notification.packageName, true)
+                }
+                .toList()
                 .takeLast(if (showSecond) 2 else 1)
         }
         if (events.isEmpty()) return
@@ -149,7 +158,8 @@ class IslandNotificationService : NotificationListenerService() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
