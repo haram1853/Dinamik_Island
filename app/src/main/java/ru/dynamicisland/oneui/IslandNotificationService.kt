@@ -9,6 +9,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.service.notification.NotificationListenerService
@@ -18,7 +19,7 @@ class IslandNotificationService : NotificationListenerService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
     private var islandView: LinearLayout? = null
-    private var hideTask: Runnable? = null
+    private val activeNotifications = LinkedHashMap<String, StatusBarNotification>()
 
     override fun onCreate() {
         super.onCreate()
@@ -26,18 +27,111 @@ class IslandNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName || sbn.isOngoing) return
-
-        val show = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
+        if (sbn.packageName == packageName) return
+        val enabled = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
             .getBoolean(sbn.packageName, true)
-        if (!show) return
+        if (!enabled) return
+        synchronized(activeNotifications) {
+            activeNotifications[sbn.key] = sbn
+            while (activeNotifications.size > 2) {
+                activeNotifications.remove(activeNotifications.keys.first())
+            }
+        }
+        mainHandler.post { renderIsland() }
+    }
 
-        val extras = sbn.notification.extras
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        synchronized(activeNotifications) { activeNotifications.remove(sbn.key) }
+        mainHandler.post { renderIsland() }
+    }
+
+    private fun renderIsland() {
+        val wm = windowManager ?: return
+        if (!Settings.canDrawOverlays(this)) return
+        removeIsland()
+
+        val events = synchronized(activeNotifications) {
+            activeNotifications.values.toList().takeLast(2)
+        }
+        if (events.isEmpty()) return
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val first = events[0]
+        val extras = first.notification.extras
         val title = extras.getCharSequence("android.title")?.toString()
-            ?.takeIf { it.isNotBlank() } ?: getAppLabel(sbn.packageName)
+            ?.takeIf { it.isNotBlank() } ?: getAppLabel(first.packageName)
         val message = extras.getCharSequence("android.text")?.toString().orEmpty()
 
-        mainHandler.post { showIsland(title, message) }
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(9), dp(20), dp(9))
+            background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                cornerRadius = dp(30).toFloat()
+                setStroke(dp(1), Color.rgb(48, 48, 48))
+            }
+            elevation = dp(10).toFloat()
+        }
+        pill.addView(TextView(this).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+        })
+        if (message.isNotBlank()) {
+            pill.addView(TextView(this).apply {
+                text = message
+                setTextColor(Color.LTGRAY)
+                textSize = 11f
+                maxLines = 1
+            })
+        }
+        container.addView(pill)
+
+        if (events.size > 1) {
+            val second = events[1]
+            val circle = ImageView(this).apply {
+                setImageDrawable(packageManager.getApplicationIcon(second.packageName))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.BLACK)
+                    shape = GradientDrawable.OVAL
+                    setStroke(dp(1), Color.rgb(48, 48, 48))
+                }
+                elevation = dp(10).toFloat()
+                contentDescription = getAppLabel(second.packageName)
+            }
+            container.addView(circle, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                marginStart = dp(5)
+            })
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            android.graphics.PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            // Top-center placement keeps the island on the camera/status-bar line.
+            y = dp(3)
+        }
+
+        islandView = container
+        try {
+            wm.addView(container, params)
+        } catch (_: Exception) {
+            islandView = null
+        }
     }
 
     private fun getAppLabel(packageId: String): String = try {
@@ -46,65 +140,7 @@ class IslandNotificationService : NotificationListenerService() {
         "Уведомление"
     }
 
-    private fun showIsland(title: String, message: String) {
-        val wm = windowManager ?: return
-        if (!Settings.canDrawOverlays(this)) return
-        removeIsland()
-
-        val pill = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(22), dp(12), dp(22), dp(12))
-            background = GradientDrawable().apply {
-                setColor(Color.BLACK)
-                cornerRadius = dp(32).toFloat()
-                setStroke(dp(1), Color.rgb(55, 55, 55))
-            }
-            elevation = dp(12).toFloat()
-        }
-
-        pill.addView(TextView(this).apply {
-            text = title
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1
-        })
-        if (message.isNotBlank()) {
-            pill.addView(TextView(this).apply {
-                text = message
-                setTextColor(Color.LTGRAY)
-                textSize = 12f
-                maxLines = 2
-            })
-        }
-
-        val params = WindowManager.LayoutParams(
-            dp(300),
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            android.graphics.PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(8)
-        }
-
-        islandView = pill
-        try {
-            wm.addView(pill, params)
-        } catch (_: Exception) {
-            islandView = null
-            return
-        }
-
-        hideTask = Runnable { removeIsland() }
-        mainHandler.postDelayed(hideTask!!, 4500)
-    }
-
     private fun removeIsland() {
-        hideTask?.let { mainHandler.removeCallbacks(it) }
-        hideTask = null
         islandView?.let {
             try { windowManager?.removeView(it) } catch (_: Exception) { }
         }
@@ -115,6 +151,7 @@ class IslandNotificationService : NotificationListenerService() {
 
     override fun onDestroy() {
         removeIsland()
+        activeNotifications.clear()
         super.onDestroy()
     }
 }
