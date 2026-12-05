@@ -187,7 +187,7 @@ class IslandNotificationService : NotificationListenerService() {
             })
             header.addView(TextView(this).apply {
                 text = "  Dynamic Island"
-                setTextColor(Color.rgb(27, 29, 34))
+                setTextColor(Color.rgb(245, 247, 250))
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
             })
@@ -287,7 +287,7 @@ class IslandNotificationService : NotificationListenerService() {
                 track.addView(TextView(this).apply {
                     text = artist
                     textSize = 10f
-                    setTextColor(Color.rgb(82, 86, 94))
+                    setTextColor(Color.rgb(190, 195, 204))
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 })
@@ -328,7 +328,7 @@ class IslandNotificationService : NotificationListenerService() {
                     time.addView(TextView(this).apply {
                         text = "-${formatTime((duration - (playback?.position ?: 0L)).coerceAtLeast(0L))}"
                         textSize = 9f
-                        setTextColor(Color.rgb(112, 116, 124))
+                        setTextColor(Color.rgb(155, 161, 171))
                         gravity = Gravity.END
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     root.addView(time, LinearLayout.LayoutParams(-1, dp(14)))
@@ -416,6 +416,14 @@ class IslandNotificationService : NotificationListenerService() {
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
         shell.removeAllViews()
+        shell.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_OUTSIDE && expanded) {
+                expanded = false
+                expandedPackage = null
+                render()
+                true
+            } else false
+        }
         fun appBubble(sbn: StatusBarNotification): View = ImageView(this).apply {
             try { setImageDrawable(packageManager.getApplicationIcon(sbn.packageName)) } catch (_: Exception) {}
             scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -452,7 +460,7 @@ class IslandNotificationService : NotificationListenerService() {
         params.height = WindowManager.LayoutParams.WRAP_CONTENT
         params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         params.x = 0
-        params.y = -dp(20)
+        params.y = -dp(26)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             params.setBlurBehindRadius(dp(26))
         }
@@ -468,12 +476,12 @@ class IslandNotificationService : NotificationListenerService() {
                 shell.scaleY = if (animate) 0.92f else 1f
                 manager.addView(shell, params)
                 if (animate) shell.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                    .setInterpolator(smooth).setDuration(380).withLayer().start()
+                    .setInterpolator(smooth).setDuration(440).withLayer().start()
             } else {
                 manager.updateViewLayout(shell, params)
                 if (animate && lastWidth != targetWidth) {
                     ValueAnimator.ofInt(params.width, targetWidth).apply {
-                        duration = 380
+                        duration = 440
                         interpolator = smooth
                         addUpdateListener { value ->
                             params.width = value.animatedValue as Int
@@ -483,14 +491,14 @@ class IslandNotificationService : NotificationListenerService() {
                     }
                 } else {
                     params.width = targetWidth
-                    manager.updateViewLayout(root, params)
+                    manager.updateViewLayout(shell, params)
                 }
                 if (animate) {
                     shell.alpha = 0.88f
                     shell.scaleX = 0.97f
                     shell.scaleY = 0.97f
                     shell.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                        .setInterpolator(smooth).setDuration(320).withLayer().start()
+                        .setInterpolator(smooth).setDuration(360).withLayer().start()
                 }
             }
             lastWidth = targetWidth
