@@ -426,7 +426,7 @@ class IslandNotificationService : NotificationListenerService() {
         params.x = 0
         params.y = -dp(12)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            params.setBlurBehindRadius(if (WindowManager.isCrossWindowBlurEnabled()) dp(26) else 0)
+            params.setBlurBehindRadius(dp(26))
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
