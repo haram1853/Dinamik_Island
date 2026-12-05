@@ -156,7 +156,7 @@ class MainActivity : Activity() {
         card.addView(settingSeekBar(60, prefs.getInt("island_offset", 3).coerceIn(0, 60), { "Отступ сверху: $it dp" }, "island_offset"))
         card.addView(label("Сколько приложений показывать одновременно"))
         card.addView(choiceRow(
-            listOf("1 приложение" to "1", "2 приложения" to "2"),
+            listOf("1 приложение" to "1", "2 приложения" to "2", "3 приложения" to "3"),
             prefs.getInt("max_apps", 2).toString(),
             "max_apps"
         ))
