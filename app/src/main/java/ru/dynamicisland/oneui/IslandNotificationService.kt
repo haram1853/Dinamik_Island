@@ -17,7 +17,6 @@ import android.service.notification.StatusBarNotification
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -120,7 +119,6 @@ class IslandNotificationService : NotificationListenerService() {
         }
         val color = Color.argb(alpha, Color.red(base), Color.green(base), Color.blue(base))
         val scale = prefs.getInt("island_size", 100).coerceIn(80, 120) / 100f
-        val offset = prefs.getInt("island_offset", 4).coerceIn(0, 60)
         val corner = when (prefs.getString("corner_style", "round")) {
             "soft" -> 20
             "normal" -> 28
@@ -128,20 +126,22 @@ class IslandNotificationService : NotificationListenerService() {
         }
         val animate = prefs.getBoolean("animations", true)
 
-        removeNow()
-        val root = LinearLayout(this).apply {
+        // Reuse the same overlay window to prevent flicker and position jumps.
+        val isNew = island == null
+        val root = island ?: LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            this.alpha = if (animate) 0f else 1f
-            this.scaleX = if (animate) .82f else 1f
-            this.scaleY = if (animate) .82f else 1f
-            background = GradientDrawable().apply {
-                setColor(color)
-                cornerRadius = dp(corner).toFloat()
-            }
+            alpha = 1f
             elevation = dp(9).toFloat()
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
         }
+        root.removeAllViews()
+        root.background = GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(corner).toFloat()
+        }
+        root.minimumHeight = dp(38)
+        root.alpha = 1f
 
         val first = active.firstOrNull()
         if (first == null) {
@@ -216,24 +216,29 @@ class IslandNotificationService : NotificationListenerService() {
             }
         }
 
-        val params = WindowManager.LayoutParams(
-            (dp(230) * scale).toInt().coerceAtLeast(dp(190)),
-            WindowManager.LayoutParams.WRAP_CONTENT,
+        val expandedWidth = if (first == null) 118 else 230 + (active.size - 1) * 34
+        val params = (root.layoutParams as? WindowManager.LayoutParams) ?: WindowManager.LayoutParams(
+            dp(118), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             android.graphics.PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(offset)
+        )
+        params.width = dp(expandedWidth.coerceAtMost(300))
+        params.height = WindowManager.LayoutParams.WRAP_CONTENT
+        params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        params.x = 0
+        params.y = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         island = root
         try {
-            manager.addView(root, params)
-            if (animate) root.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(280).setInterpolator(DecelerateInterpolator()).start()
-        } catch (_: Exception) { island = null }
+            if (isNew) manager.addView(root, params) else manager.updateViewLayout(root, params)
+        } catch (_: Exception) {
+            if (isNew) island = null
+        }
     }
 
     private fun appName(packageId: String): String = try {
