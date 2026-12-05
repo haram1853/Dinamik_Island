@@ -42,18 +42,17 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(20), dp(18), dp(16))
             setBackgroundColor(backgroundColor)
         }
-
         root.addView(TextView(this).apply {
             text = "Dynamic Island"
-            textSize = 27f
+            textSize = 28f
             setTextColor(textColor)
             typeface = Typeface.DEFAULT_BOLD
         })
         root.addView(TextView(this).apply {
-            text = "Настрой внешний вид островка"
-            textSize = 15f
+            text = "Персонализация в стиле One UI"
+            textSize = 14f
             setTextColor(secondaryColor)
-            setPadding(0, dp(5), 0, dp(14))
+            setPadding(0, dp(5), 0, dp(16))
         })
 
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -83,25 +82,16 @@ class MainActivity : Activity() {
             addTextChangedListener(SimpleTextWatcher { renderApps(it) })
         }
         content.addView(searchField, LinearLayout.LayoutParams(-1, dp(50)).apply {
-            topMargin = dp(16)
+            topMargin = dp(18)
             bottomMargin = dp(12)
         })
-
-        content.addView(TextView(this).apply {
-            text = "ПРИЛОЖЕНИЯ НА УСТРОЙСТВЕ"
-            textSize = 12f
-            letterSpacing = 0.08f
-            setTextColor(secondaryColor)
-            setPadding(dp(4), dp(8), 0, dp(8))
-        })
-
+        content.addView(sectionTitle("ПРИЛОЖЕНИЯ НА УСТРОЙСТВЕ"))
         appList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(panelColor, 22)
             setPadding(dp(12), dp(4), dp(12), dp(4))
         }
         content.addView(appList)
-
         val scroll = ScrollView(this).apply { isFillViewport = false }
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -112,68 +102,73 @@ class MainActivity : Activity() {
     private fun buildCustomizationPanel(): View {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(panelColor, 22)
-            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = rounded(panelColor, 24)
+            setPadding(dp(16), dp(14), dp(16), dp(16))
         }
-        card.addView(sectionTitle("ВНЕШНИЙ ВИД"))
-
-        card.addView(label("Цвет островка"))
-        val colors = listOf(
-            "Чёрный" to "black",
-            "Графит" to "graphite",
-            "Фиолетовый" to "purple",
-            "Синий" to "blue"
-        )
-        val colorRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        card.addView(sectionTitle("ПРЕДПРОСМОТР"))
+        val preview = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(14))
         }
-        colors.forEach { (name, value) ->
-            val chip = TextView(this).apply {
-                text = name
-                textSize = 11f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                setPadding(dp(8), dp(10), dp(8), dp(10))
-                background = rounded(colorFor(value), 14)
-                setOnClickListener {
-                    prefs.edit().putString("island_color", value).apply()
-                    Toast.makeText(this@MainActivity, "Цвет сохранён", Toast.LENGTH_SHORT).show()
-                }
-            }
-            colorRow.addView(chip, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-                marginEnd = dp(5)
-            })
-        }
-        card.addView(colorRow)
-
-        card.addView(label("Размер островка"))
-        card.addView(settingSeekBar(
-            max = 30,
-            current = prefs.getInt("island_size", 12),
-            summary = { "Масштаб: ${it + 85}%" },
-            key = "island_size"
-        ))
-
-        card.addView(label("Положение по высоте"))
-        card.addView(settingSeekBar(
-            max = 30,
-            current = prefs.getInt("island_offset", 3).coerceIn(0, 30),
-            summary = { "Отступ сверху: ${it} dp" },
-            key = "island_offset"
-        ))
-
-        card.addView(Switch(this).apply {
-            text = "Показывать второй круг для второго приложения"
+        preview.addView(TextView(this).apply {
+            text = "  ●  Dynamic Island  "
             textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(11), dp(18), dp(11))
+            background = rounded(Color.BLACK, 30)
+            elevation = dp(8).toFloat()
+        })
+        card.addView(preview)
+        card.addView(sectionTitle("РЕЖИМ РАБОТЫ"))
+        card.addView(label("Когда показывать островок"))
+        card.addView(choiceRow(
+            listOf("Всегда" to "always", "Уведомления" to "notifications", "Медиа" to "media"),
+            prefs.getString("show_mode", "notifications") ?: "notifications",
+            "show_mode"
+        ))
+        card.addView(label("Форма островка"))
+        card.addView(choiceRow(
+            listOf("Пилюля" to "pill", "Компактная" to "compact", "Широкая" to "wide"),
+            prefs.getString("island_shape", "pill") ?: "pill",
+            "island_shape"
+        ))
+        card.addView(label("Расположение по горизонтали"))
+        card.addView(choiceRow(
+            listOf("Слева" to "left", "По центру" to "center", "Справа" to "right"),
+            prefs.getString("island_alignment", "center") ?: "center",
+            "island_alignment"
+        ))
+        card.addView(label("Цвет"))
+        card.addView(choiceRow(
+            listOf("Чёрный" to "black", "Графит" to "graphite", "Фиолетовый" to "purple", "Синий" to "blue"),
+            prefs.getString("island_color", "black") ?: "black",
+            "island_color"
+        ))
+        card.addView(label("Прозрачность"))
+        card.addView(settingSeekBar(100, prefs.getInt("island_opacity", 100), { "Непрозрачность: $it%" }, "island_opacity", 20))
+        card.addView(label("Интенсивность свечения"))
+        card.addView(settingSeekBar(20, prefs.getInt("island_glow", 5), { "Свечение: $it / 20" }, "island_glow"))
+        card.addView(label("Размер"))
+        card.addView(settingSeekBar(30, prefs.getInt("island_size", 12), { "Масштаб: ${it + 85}%" }, "island_size"))
+        card.addView(label("Положение по высоте"))
+        card.addView(settingSeekBar(60, prefs.getInt("island_offset", 3).coerceIn(0, 60), { "Отступ сверху: $it dp" }, "island_offset"))
+        card.addView(label("Сколько приложений показывать одновременно"))
+        card.addView(choiceRow(
+            listOf("1 приложение" to "1", "2 приложения" to "2"),
+            prefs.getInt("max_apps", 2).toString(),
+            "max_apps"
+        ))
+        card.addView(Switch(this).apply {
+            text = "Плавные анимации"
+            textSize = 14f
             setTextColor(textColor)
-            isChecked = prefs.getBoolean("show_second", true)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean("show_second", checked).apply()
-            }
+            isChecked = prefs.getBoolean("animations", true)
+            setOnCheckedChangeListener { _, checked -> save("animations", checked) }
         })
         card.addView(TextView(this).apply {
-            text = "Настройки применяются к следующим уведомлениям."
+            text = "Режим «Медиа» реагирует на уведомления музыкальных и других медиаплееров. Если приложение не отправляет такое уведомление, островок его не определит."
             textSize = 11f
             setTextColor(secondaryColor)
             setPadding(0, dp(8), 0, 0)
@@ -181,11 +176,44 @@ class MainActivity : Activity() {
         return card
     }
 
+    private fun choiceRow(items: List<Pair<String, String>>, selected: String, key: String): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        items.forEachIndexed { index, item ->
+            val active = item.second == selected
+            val chip = TextView(this).apply {
+                text = item.first
+                textSize = if (items.size > 3) 10f else 11f
+                gravity = Gravity.CENTER
+                setTextColor(if (active) Color.WHITE else secondaryColor)
+                setPadding(dp(5), dp(11), dp(5), dp(11))
+                background = rounded(if (active) Color.rgb(55, 91, 150) else Color.rgb(42, 42, 45), 14)
+                setOnClickListener {
+                    val editor = prefs.edit()
+                    when (key) {
+                        "max_apps" -> editor.putInt(key, item.second.toInt())
+                        else -> editor.putString(key, item.second)
+                    }
+                    editor.apply()
+                    notifyService()
+                    recreate()
+                }
+            }
+            row.addView(chip, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                if (index > 0) marginStart = dp(5)
+            })
+        }
+        return row
+    }
+
     private fun settingSeekBar(
         max: Int,
         current: Int,
         summary: (Int) -> String,
-        key: String
+        key: String,
+        min: Int = 0
     ): View {
         val wrapper = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val valueText = TextView(this).apply {
@@ -195,12 +223,13 @@ class MainActivity : Activity() {
         }
         wrapper.addView(valueText)
         wrapper.addView(SeekBar(this).apply {
-            this.max = max
-            progress = current.coerceIn(0, max)
+            this.max = max - min
+            progress = (current - min).coerceIn(0, max - min)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
-                    valueText.text = summary(value)
-                    if (fromUser) prefs.edit().putInt(key, value).apply()
+                    val actual = value + min
+                    valueText.text = summary(actual)
+                    if (fromUser) save(key, actual)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
                 override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
@@ -209,11 +238,25 @@ class MainActivity : Activity() {
         return wrapper
     }
 
+    private fun save(key: String, value: Int) {
+        prefs.edit().putInt(key, value).apply()
+        notifyService()
+    }
+
+    private fun save(key: String, value: Boolean) {
+        prefs.edit().putBoolean(key, value).apply()
+        notifyService()
+    }
+
+    private fun notifyService() {
+        sendBroadcast(Intent("ru.dynamicisland.oneui.SETTINGS_CHANGED").setPackage(packageName))
+    }
+
     private fun label(value: String) = TextView(this).apply {
         text = value
         textSize = 13f
         setTextColor(textColor)
-        setPadding(0, dp(12), 0, dp(3))
+        setPadding(0, dp(13), 0, dp(4))
     }
 
     private fun sectionTitle(value: String) = TextView(this).apply {
@@ -221,14 +264,7 @@ class MainActivity : Activity() {
         textSize = 11f
         letterSpacing = 0.08f
         setTextColor(secondaryColor)
-        setPadding(0, 0, 0, dp(6))
-    }
-
-    private fun colorFor(value: String): Int = when (value) {
-        "graphite" -> Color.rgb(48, 48, 52)
-        "purple" -> Color.rgb(76, 45, 112)
-        "blue" -> Color.rgb(25, 65, 120)
-        else -> Color.BLACK
+        setPadding(0, dp(2), 0, dp(7))
     }
 
     override fun onResume() {
@@ -249,7 +285,6 @@ class MainActivity : Activity() {
         val filtered = installedApps.filter {
             packageManager.getApplicationLabel(it).toString().contains(query, ignoreCase = true)
         }
-
         if (filtered.isEmpty()) {
             appList.addView(TextView(this).apply {
                 text = "Ничего не найдено"
@@ -258,19 +293,17 @@ class MainActivity : Activity() {
             })
             return
         }
-
         filtered.forEachIndexed { index, app ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6), dp(10), dp(4), dp(10))
             }
-            val icon = ImageView(this).apply {
+            row.addView(ImageView(this).apply {
                 setImageDrawable(packageManager.getApplicationIcon(app))
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = "Иконка приложения"
-            }
-            row.addView(icon, LinearLayout.LayoutParams(dp(42), dp(42)))
+            }, LinearLayout.LayoutParams(dp(42), dp(42)))
             val appName = packageManager.getApplicationLabel(app).toString()
             row.addView(TextView(this).apply {
                 text = appName
@@ -285,16 +318,16 @@ class MainActivity : Activity() {
                 contentDescription = "Показывать уведомления: $appName"
                 setOnCheckedChangeListener { _, checked ->
                     prefs.edit().putBoolean(app.packageName, checked).apply()
+                    notifyService()
                 }
             })
             appList.addView(row)
-            if (index != filtered.lastIndex) {
-                appList.addView(View(this).apply { setBackgroundColor(Color.rgb(65, 65, 65)) },
-                    LinearLayout.LayoutParams(-1, dp(1)).apply {
-                        topMargin = dp(2)
-                        bottomMargin = dp(2)
-                    })
-            }
+            if (index != filtered.lastIndex) appList.addView(View(this).apply {
+                setBackgroundColor(Color.rgb(65, 65, 65))
+            }, LinearLayout.LayoutParams(-1, dp(1)).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(2)
+            })
         }
     }
 
