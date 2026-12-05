@@ -16,6 +16,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -49,11 +50,14 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
         })
         root.addView(TextView(this).apply {
-            text = "Настройка приложений"
+            text = "Настрой внешний вид островка"
             textSize = 15f
             setTextColor(secondaryColor)
-            setPadding(0, dp(5), 0, dp(16))
+            setPadding(0, dp(5), 0, dp(14))
         })
+
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(buildCustomizationPanel())
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(actionButton("Доступ к уведомлениям") {
@@ -66,7 +70,7 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
-        root.addView(actions)
+        content.addView(actions)
 
         searchField = EditText(this).apply {
             hint = "Поиск приложений"
@@ -78,12 +82,12 @@ class MainActivity : Activity() {
             background = rounded(panelColor, 18)
             addTextChangedListener(SimpleTextWatcher { renderApps(it) })
         }
-        root.addView(searchField, LinearLayout.LayoutParams(-1, dp(50)).apply {
+        content.addView(searchField, LinearLayout.LayoutParams(-1, dp(50)).apply {
             topMargin = dp(16)
             bottomMargin = dp(12)
         })
 
-        root.addView(TextView(this).apply {
+        content.addView(TextView(this).apply {
             text = "ПРИЛОЖЕНИЯ НА УСТРОЙСТВЕ"
             textSize = 12f
             letterSpacing = 0.08f
@@ -91,17 +95,140 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(8), 0, dp(8))
         })
 
-        val scroll = ScrollView(this)
         appList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(panelColor, 22)
             setPadding(dp(12), dp(4), dp(12), dp(4))
         }
-        scroll.addView(appList)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        content.addView(appList)
 
+        val scroll = ScrollView(this).apply { isFillViewport = false }
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         loadApps()
+    }
+
+    private fun buildCustomizationPanel(): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(panelColor, 22)
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+        }
+        card.addView(sectionTitle("ВНЕШНИЙ ВИД"))
+
+        card.addView(label("Цвет островка"))
+        val colors = listOf(
+            "Чёрный" to "black",
+            "Графит" to "graphite",
+            "Фиолетовый" to "purple",
+            "Синий" to "blue"
+        )
+        val colorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        colors.forEach { (name, value) ->
+            val chip = TextView(this).apply {
+                text = name
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                background = rounded(colorFor(value), 14)
+                setOnClickListener {
+                    prefs.edit().putString("island_color", value).apply()
+                    Toast.makeText(this@MainActivity, "Цвет сохранён", Toast.LENGTH_SHORT).show()
+                }
+            }
+            colorRow.addView(chip, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                marginEnd = dp(5)
+            })
+        }
+        card.addView(colorRow)
+
+        card.addView(label("Размер островка"))
+        card.addView(settingSeekBar(
+            max = 30,
+            current = prefs.getInt("island_size", 12),
+            summary = { "Масштаб: ${it + 85}%" },
+            key = "island_size"
+        ))
+
+        card.addView(label("Положение по высоте"))
+        card.addView(settingSeekBar(
+            max = 30,
+            current = prefs.getInt("island_offset", 3).coerceIn(0, 30),
+            summary = { "Отступ сверху: ${it} dp" },
+            key = "island_offset"
+        ))
+
+        card.addView(Switch(this).apply {
+            text = "Показывать второй круг для второго приложения"
+            textSize = 13f
+            setTextColor(textColor)
+            isChecked = prefs.getBoolean("show_second", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("show_second", checked).apply()
+            }
+        })
+        card.addView(TextView(this).apply {
+            text = "Настройки применяются к следующим уведомлениям."
+            textSize = 11f
+            setTextColor(secondaryColor)
+            setPadding(0, dp(8), 0, 0)
+        })
+        return card
+    }
+
+    private fun settingSeekBar(
+        max: Int,
+        current: Int,
+        summary: (Int) -> String,
+        key: String
+    ): View {
+        val wrapper = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val valueText = TextView(this).apply {
+            text = summary(current)
+            textSize = 12f
+            setTextColor(secondaryColor)
+        }
+        wrapper.addView(valueText)
+        wrapper.addView(SeekBar(this).apply {
+            this.max = max
+            progress = current.coerceIn(0, max)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    valueText.text = summary(value)
+                    if (fromUser) prefs.edit().putInt(key, value).apply()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        })
+        return wrapper
+    }
+
+    private fun label(value: String) = TextView(this).apply {
+        text = value
+        textSize = 13f
+        setTextColor(textColor)
+        setPadding(0, dp(12), 0, dp(3))
+    }
+
+    private fun sectionTitle(value: String) = TextView(this).apply {
+        text = value
+        textSize = 11f
+        letterSpacing = 0.08f
+        setTextColor(secondaryColor)
+        setPadding(0, 0, 0, dp(6))
+    }
+
+    private fun colorFor(value: String): Int = when (value) {
+        "graphite" -> Color.rgb(48, 48, 52)
+        "purple" -> Color.rgb(76, 45, 112)
+        "blue" -> Color.rgb(25, 65, 120)
+        else -> Color.BLACK
     }
 
     override fun onResume() {
@@ -138,14 +265,12 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6), dp(10), dp(4), dp(10))
             }
-
             val icon = ImageView(this).apply {
                 setImageDrawable(packageManager.getApplicationIcon(app))
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = "Иконка приложения"
             }
             row.addView(icon, LinearLayout.LayoutParams(dp(42), dp(42)))
-
             val appName = packageManager.getApplicationLabel(app).toString()
             row.addView(TextView(this).apply {
                 text = appName
@@ -155,7 +280,6 @@ class MainActivity : Activity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(dp(12), 0, dp(6), 0)
             }, LinearLayout.LayoutParams(0, -2, 1f))
-
             row.addView(Switch(this).apply {
                 isChecked = prefs.getBoolean(app.packageName, true)
                 contentDescription = "Показывать уведомления: $appName"
@@ -164,7 +288,6 @@ class MainActivity : Activity() {
                 }
             })
             appList.addView(row)
-
             if (index != filtered.lastIndex) {
                 appList.addView(View(this).apply { setBackgroundColor(Color.rgb(65, 65, 65)) },
                     LinearLayout.LayoutParams(-1, dp(1)).apply {
