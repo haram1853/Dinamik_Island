@@ -82,7 +82,8 @@ class MainActivity : Activity() {
             addTextChangedListener(SimpleTextWatcher { renderApps(it) })
         }
         content.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(12); bottomMargin = dp(10) })
-        content.addView(label("ПРИЛОЖЕНИЯ"))
+        content.addView(label("ВЫБОР ПРИЛОЖЕНИЙ ДЛЯ ОСТРОВКА"))
+        content.addView(TextView(this).apply { text = "Выбери от 1 до 3 приложений: первое будет основной капсулой, остальные появятся отдельными кругами по бокам."; textSize = 11f; setTextColor(secondary); setPadding(0, 0, 0, dp(9)) })
         apps = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = shape(card, 18)
@@ -273,17 +274,41 @@ class MainActivity : Activity() {
         }
         filtered.forEachIndexed { index, app ->
             val name = packageManager.getApplicationLabel(app).toString()
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(9), dp(3), dp(9)) }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(8), dp(3), dp(8)) }
             row.addView(ImageView(this).apply { setImageDrawable(packageManager.getApplicationIcon(app)) }, LinearLayout.LayoutParams(dp(38), dp(38)))
-            row.addView(TextView(this).apply { text = name; textSize = 14f; setTextColor(white); setPadding(dp(11), 0, dp(4), 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(Switch(this).apply {
+            row.addView(TextView(this).apply { text = name; textSize = 13f; setTextColor(white); setPadding(dp(10), 0, dp(4), 0); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
+            val switches = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+            switches.addView(Switch(this).apply {
+                text = "В островке"
+                textSize = 9f
+                isChecked = selectedIslandApps().contains(app.packageName)
+                setOnCheckedChangeListener { _, checked ->
+                    val chosen = selectedIslandApps().toMutableList()
+                    if (checked && !chosen.contains(app.packageName)) {
+                        if (chosen.size >= 3) {
+                            Toast.makeText(this@MainActivity, "Можно выбрать не больше 3 приложений", Toast.LENGTH_SHORT).show()
+                            isChecked = false
+                            return@setOnCheckedChangeListener
+                        }
+                        chosen.add(app.packageName)
+                    } else if (!checked) chosen.remove(app.packageName)
+                    prefs.edit().putString("selected_apps", chosen.joinToString("|")).apply()
+                    notifyService()
+                }
+            })
+            switches.addView(Switch(this).apply {
+                text = "Уведомления"
+                textSize = 9f
                 isChecked = prefs.getBoolean(app.packageName, true)
                 setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(app.packageName, checked).apply(); notifyService() }
             })
+            row.addView(switches)
             apps.addView(row)
             if (index != filtered.lastIndex) apps.addView(View(this).apply { setBackgroundColor(Color.rgb(57, 57, 60)) }, LinearLayout.LayoutParams(-1, dp(1)))
         }
     }
+
+    private fun selectedIslandApps(): List<String> = prefs.getString("selected_apps", "").orEmpty().split("|").filter { it.isNotBlank() }.take(3)
 
     private fun shape(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
