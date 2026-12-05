@@ -249,7 +249,7 @@ class IslandNotificationService : NotificationListenerService() {
         val old = island ?: return
         island = null
         if (prefs.getBoolean("animations", true)) {
-            old.animate().alpha(0f).scaleX(.82f).scaleY(.82f).setDuration(170)
+            old.animate().alpha(0f).setDuration(170)
                 .withEndAction { try { wm?.removeView(old) } catch (_: Exception) {} }.start()
         } else {
             try { wm?.removeView(old) } catch (_: Exception) {}
