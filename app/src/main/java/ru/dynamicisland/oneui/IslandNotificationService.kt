@@ -1,7 +1,10 @@
 package ru.dynamicisland.oneui
 
-import android.content.Context
 import android.app.Notification
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -13,6 +16,8 @@ import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
@@ -21,28 +26,28 @@ class IslandNotificationService : NotificationListenerService() {
     private var windowManager: WindowManager? = null
     private var islandView: LinearLayout? = null
     private val activeNotifications = LinkedHashMap<String, StatusBarNotification>()
+    private val settingsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            mainHandler.post { renderIsland() }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        registerReceiver(settingsReceiver, IntentFilter("ru.dynamicisland.oneui.SETTINGS_CHANGED"))
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        // Restore notifications that were already active when Android connected the listener.
         activeNotifications.clear()
         getActiveNotifications()?.forEach { sbn ->
-            if (sbn.packageName != packageName &&
-                !isCallNotification(sbn) &&
-                getSharedPreferences("island_settings", Context.MODE_PRIVATE)
-                    .getBoolean(sbn.packageName, true)
-            ) {
+            if (sbn.packageName != packageName && !isCallNotification(sbn) &&
+                getSharedPreferences("island_settings", Context.MODE_PRIVATE).getBoolean(sbn.packageName, true)) {
                 activeNotifications[sbn.packageName] = sbn
             }
         }
-        while (activeNotifications.size > 2) {
-            activeNotifications.remove(activeNotifications.keys.first())
-        }
+        trimNotifications()
         mainHandler.post { renderIsland() }
     }
 
@@ -52,134 +57,157 @@ class IslandNotificationService : NotificationListenerService() {
             mainHandler.post { renderIsland() }
             return
         }
-        val enabled = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
-            .getBoolean(sbn.packageName, true)
-        if (!enabled) return
-        synchronized(activeNotifications) {
-            activeNotifications[sbn.packageName] = sbn
-            while (activeNotifications.size > 2) {
-                activeNotifications.remove(activeNotifications.keys.first())
-            }
-        }
+        val prefs = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(sbn.packageName, true)) return
+        synchronized(activeNotifications) { activeNotifications[sbn.packageName] = sbn }
+        trimNotifications()
         mainHandler.post { renderIsland() }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         synchronized(activeNotifications) {
-            // Ignore removal callbacks for an older notification replaced by a newer one.
-            if (activeNotifications[sbn.packageName]?.key == sbn.key) {
-                activeNotifications.remove(sbn.packageName)
-            }
+            if (activeNotifications[sbn.packageName]?.key == sbn.key) activeNotifications.remove(sbn.packageName)
         }
         mainHandler.post { renderIsland() }
+    }
+
+    private fun trimNotifications() {
+        val max = getSharedPreferences("island_settings", Context.MODE_PRIVATE).getInt("max_apps", 2).coerceIn(1, 2)
+        synchronized(activeNotifications) {
+            while (activeNotifications.size > max) activeNotifications.remove(activeNotifications.keys.first())
+        }
     }
 
     private fun renderIsland() {
         val wm = windowManager ?: return
         if (!Settings.canDrawOverlays(this)) return
-        removeIsland()
-
         val settings = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
-        val showSecond = settings.getBoolean("show_second", true)
+        val mode = settings.getString("show_mode", "notifications") ?: "notifications"
+        val maxApps = settings.getInt("max_apps", 2).coerceIn(1, 2)
         val events = synchronized(activeNotifications) {
-            activeNotifications.values
-                .filter { notification ->
-                    !isCallNotification(notification) &&
-                    getSharedPreferences("island_settings", Context.MODE_PRIVATE)
-                        .getBoolean(notification.packageName, true)
-                }
-                .toList()
-                .takeLast(if (showSecond) 2 else 1)
+            activeNotifications.values.filter { sbn ->
+                !isCallNotification(sbn) &&
+                    settings.getBoolean(sbn.packageName, true) &&
+                    (mode != "media" || isMediaNotification(sbn))
+            }.takeLast(maxApps)
         }
-        if (events.isEmpty()) return
+        if (mode != "always" && events.isEmpty()) {
+            removeIsland()
+            return
+        }
 
-        val islandColor = when (settings.getString("island_color", "black")) {
+        val opacity = settings.getInt("island_opacity", 100).coerceIn(20, 100)
+        val alpha = (255 * opacity / 100f).toInt()
+        val baseColor = when (settings.getString("island_color", "black")) {
             "graphite" -> Color.rgb(48, 48, 52)
             "purple" -> Color.rgb(76, 45, 112)
             "blue" -> Color.rgb(25, 65, 120)
             else -> Color.BLACK
         }
+        val islandColor = Color.argb(alpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
         val scale = 0.85f + settings.getInt("island_size", 12).coerceIn(0, 30) / 100f
-        val topOffset = settings.getInt("island_offset", 3).coerceIn(0, 30)
+        val topOffset = settings.getInt("island_offset", 3).coerceIn(0, 60)
+        val glow = settings.getInt("island_glow", 5).coerceIn(0, 20)
+        val shape = settings.getString("island_shape", "pill") ?: "pill"
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            alpha = if (settings.getBoolean("animations", true)) 0f else 1f
+            scaleX = if (settings.getBoolean("animations", true)) 0.82f else 1f
+            scaleY = if (settings.getBoolean("animations", true)) 0.82f else 1f
         }
-
-        val first = events[0]
-        val extras = first.notification.extras
-        val title = extras.getCharSequence("android.title")?.toString()
-            ?.takeIf { it.isNotBlank() } ?: getAppLabel(first.packageName)
-        val message = extras.getCharSequence("android.text")?.toString().orEmpty()
-
+        val first = events.firstOrNull()
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((dp(20) * scale).toInt(), (dp(9) * scale).toInt(), (dp(20) * scale).toInt(), (dp(9) * scale).toInt())
+            val horizontalPad = if (shape == "compact") 14 else if (shape == "wide") 25 else 19
+            val verticalPad = if (shape == "compact") 6 else 9
+            setPadding((dp(horizontalPad) * scale).toInt(), (dp(verticalPad) * scale).toInt(),
+                (dp(horizontalPad) * scale).toInt(), (dp(verticalPad) * scale).toInt())
             background = GradientDrawable().apply {
                 setColor(islandColor)
-                cornerRadius = dp(30) * scale
-                setStroke(dp(1), Color.rgb(48, 48, 48))
+                cornerRadius = if (shape == "compact") dp(18) * scale else dp(32) * scale
+                if (glow > 0) setStroke(dp(1 + glow / 10), Color.argb((alpha * glow / 35).coerceAtMost(180), 110, 160, 255))
             }
-            elevation = dp(10).toFloat()
+            elevation = dp(3 + glow).toFloat()
+        }
+        val titleText = if (first == null) "Dynamic Island" else {
+            first.notification.extras.getCharSequence("android.title")?.toString()
+                ?.takeIf { it.isNotBlank() } ?: getAppLabel(first.packageName)
         }
         pill.addView(TextView(this).apply {
-            text = title
+            text = titleText
             setTextColor(Color.WHITE)
             textSize = 13f * scale
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
         })
-        if (message.isNotBlank()) {
-            pill.addView(TextView(this).apply {
-                text = message
-                setTextColor(Color.LTGRAY)
-                textSize = 11f * scale
-                maxLines = 1
-            })
-        }
+        val message = first?.notification?.extras?.getCharSequence("android.text")?.toString().orEmpty()
+        if (message.isNotBlank()) pill.addView(TextView(this).apply {
+            text = message
+            setTextColor(Color.LTGRAY)
+            textSize = 11f * scale
+            maxLines = 1
+        })
         container.addView(pill)
-
         if (events.size > 1) {
             val second = events[1]
             val circle = ImageView(this).apply {
                 setImageDrawable(packageManager.getApplicationIcon(second.packageName))
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                setPadding((dp(9) * scale).toInt(), (dp(9) * scale).toInt(), (dp(9) * scale).toInt(), (dp(9) * scale).toInt())
+                setPadding(dp(9), dp(9), dp(9), dp(9))
                 background = GradientDrawable().apply {
                     setColor(islandColor)
                     shape = GradientDrawable.OVAL
-                    setStroke(dp(1), Color.rgb(48, 48, 48))
+                    if (glow > 0) setStroke(dp(1), Color.argb((alpha * glow / 35).coerceAtMost(180), 110, 160, 255))
                 }
-                elevation = dp(10).toFloat()
+                elevation = dp(3 + glow).toFloat()
                 contentDescription = getAppLabel(second.packageName)
             }
             container.addView(circle, LinearLayout.LayoutParams((dp(42) * scale).toInt(), (dp(42) * scale).toInt()).apply {
-                marginStart = dp(5)
+                marginStart = dp(6)
             })
         }
 
+        val alignment = settings.getString("island_alignment", "center")
+        val horizontalGravity = when (alignment) {
+            "left" -> Gravity.LEFT
+            "right" -> Gravity.RIGHT
+            else -> Gravity.CENTER_HORIZONTAL
+        }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            // Top-center placement keeps the island on the camera/status-bar line.
+            gravity = Gravity.TOP or horizontalGravity
             y = dp(topOffset)
+            if (alignment == "left") x = dp(10)
+            if (alignment == "right") x = dp(10)
         }
 
         islandView = container
         try {
             wm.addView(container, params)
+            if (settings.getBoolean("animations", true)) {
+                container.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+            }
         } catch (_: Exception) {
             islandView = null
         }
+    }
+
+    private fun isMediaNotification(sbn: StatusBarNotification): Boolean {
+        val notification = sbn.notification
+        val template = notification.extras?.getString(Notification.EXTRA_TEMPLATE).orEmpty()
+        return notification.category == Notification.CATEGORY_TRANSPORT ||
+            template.contains("MediaStyle", ignoreCase = true) ||
+            notification.extras?.containsKey("android.mediaSession") == true
     }
 
     private fun isCallNotification(sbn: StatusBarNotification): Boolean {
@@ -191,13 +219,18 @@ class IslandNotificationService : NotificationListenerService() {
 
     private fun getAppLabel(packageId: String): String = try {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageId, 0)).toString()
-    } catch (_: Exception) {
-        "Уведомление"
-    }
+    } catch (_: Exception) { "Уведомление" }
 
     private fun removeIsland() {
-        islandView?.let {
-            try { windowManager?.removeView(it) } catch (_: Exception) { }
+        islandView?.let { view ->
+            try {
+                if (view.isAttachedToWindow) {
+                    view.animate().cancel()
+                    view.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(100)
+                        .withEndAction { try { windowManager?.removeView(view) } catch (_: Exception) { } }
+                        .start()
+                } else windowManager?.removeView(view)
+            } catch (_: Exception) { }
         }
         islandView = null
     }
@@ -205,6 +238,7 @@ class IslandNotificationService : NotificationListenerService() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
+        try { unregisterReceiver(settingsReceiver) } catch (_: Exception) { }
         removeIsland()
         activeNotifications.clear()
         super.onDestroy()
