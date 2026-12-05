@@ -50,10 +50,21 @@ class IslandNotificationService : NotificationListenerService() {
         if (!Settings.canDrawOverlays(this)) return
         removeIsland()
 
+        val settings = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
+        val showSecond = settings.getBoolean("show_second", true)
         val events = synchronized(activeNotifications) {
-            activeNotifications.values.toList().takeLast(2)
+            activeNotifications.values.toList().takeLast(if (showSecond) 2 else 1)
         }
         if (events.isEmpty()) return
+
+        val islandColor = when (settings.getString("island_color", "black")) {
+            "graphite" -> Color.rgb(48, 48, 52)
+            "purple" -> Color.rgb(76, 45, 112)
+            "blue" -> Color.rgb(25, 65, 120)
+            else -> Color.BLACK
+        }
+        val scale = 0.85f + settings.getInt("island_size", 12).coerceIn(0, 30) / 100f
+        val topOffset = settings.getInt("island_offset", 3).coerceIn(0, 30)
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -69,10 +80,10 @@ class IslandNotificationService : NotificationListenerService() {
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(9), dp(20), dp(9))
+            setPadding((dp(20) * scale).toInt(), (dp(9) * scale).toInt(), (dp(20) * scale).toInt(), (dp(9) * scale).toInt())
             background = GradientDrawable().apply {
-                setColor(Color.BLACK)
-                cornerRadius = dp(30).toFloat()
+                setColor(islandColor)
+                cornerRadius = dp(30) * scale
                 setStroke(dp(1), Color.rgb(48, 48, 48))
             }
             elevation = dp(10).toFloat()
@@ -80,7 +91,7 @@ class IslandNotificationService : NotificationListenerService() {
         pill.addView(TextView(this).apply {
             text = title
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 13f * scale
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
         })
@@ -88,7 +99,7 @@ class IslandNotificationService : NotificationListenerService() {
             pill.addView(TextView(this).apply {
                 text = message
                 setTextColor(Color.LTGRAY)
-                textSize = 11f
+                textSize = 11f * scale
                 maxLines = 1
             })
         }
@@ -99,16 +110,16 @@ class IslandNotificationService : NotificationListenerService() {
             val circle = ImageView(this).apply {
                 setImageDrawable(packageManager.getApplicationIcon(second.packageName))
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                setPadding(dp(9), dp(9), dp(9), dp(9))
+                setPadding((dp(9) * scale).toInt(), (dp(9) * scale).toInt(), (dp(9) * scale).toInt(), (dp(9) * scale).toInt())
                 background = GradientDrawable().apply {
-                    setColor(Color.BLACK)
+                    setColor(islandColor)
                     shape = GradientDrawable.OVAL
                     setStroke(dp(1), Color.rgb(48, 48, 48))
                 }
                 elevation = dp(10).toFloat()
                 contentDescription = getAppLabel(second.packageName)
             }
-            container.addView(circle, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+            container.addView(circle, LinearLayout.LayoutParams((dp(42) * scale).toInt(), (dp(42) * scale).toInt()).apply {
                 marginStart = dp(5)
             })
         }
@@ -123,7 +134,7 @@ class IslandNotificationService : NotificationListenerService() {
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             // Top-center placement keeps the island on the camera/status-bar line.
-            y = dp(3)
+            y = dp(topOffset)
         }
 
         islandView = container
