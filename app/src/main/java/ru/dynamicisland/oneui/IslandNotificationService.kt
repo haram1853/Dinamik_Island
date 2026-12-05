@@ -129,7 +129,7 @@ class IslandNotificationService : NotificationListenerService() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            alpha = if (settings.getBoolean("animations", true)) 0f else 1f
+            this.alpha = if (settings.getBoolean("animations", true)) 0f else 1f
             scaleX = if (settings.getBoolean("animations", true)) 0.82f else 1f
             scaleY = if (settings.getBoolean("animations", true)) 0.82f else 1f
         }
@@ -175,7 +175,7 @@ class IslandNotificationService : NotificationListenerService() {
                     setPadding(dp(9), dp(9), dp(9), dp(9))
                     background = GradientDrawable().apply {
                         setColor(islandColor)
-                        shape = GradientDrawable.OVAL
+                        this.shape = GradientDrawable.OVAL
                         if (glow > 0) setStroke(dp(1), Color.argb((alpha * glow / 35).coerceAtMost(180), 110, 160, 255))
                     }
                     elevation = dp(3 + glow).toFloat()
