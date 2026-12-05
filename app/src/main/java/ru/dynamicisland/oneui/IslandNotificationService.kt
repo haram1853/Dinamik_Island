@@ -504,7 +504,7 @@ class IslandNotificationService : NotificationListenerService() {
             }
             lastWidth = targetWidth
         } catch (_: Exception) {
-            if (isNew) island = null
+            if (isNew) { island = null; islandWindow = null }
         }
     }
 
