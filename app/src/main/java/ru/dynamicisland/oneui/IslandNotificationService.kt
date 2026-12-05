@@ -38,7 +38,7 @@ class IslandNotificationService : NotificationListenerService() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val filter = IntentFilter("ru.dynamicisland.oneui.SETTINGS_CHANGED")
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(settingsReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(settingsReceiver, filter)
+        else {\n            @Suppress("DEPRECATION")\n            registerReceiver(settingsReceiver, filter)\n        }
     }
 
     override fun onListenerConnected() {
