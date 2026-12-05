@@ -116,6 +116,16 @@ class IslandNotificationService : NotificationListenerService() {
         val glow = settings.getInt("island_glow", 5).coerceIn(0, 20)
         val shape = settings.getString("island_shape", "pill") ?: "pill"
 
+        // Remove the previous overlay before creating a replacement.
+        // Otherwise every notification/settings update can leak another window.
+        islandView?.let { previous ->
+            try {
+                previous.animate().cancel()
+                wm.removeView(previous)
+            } catch (_: Exception) { }
+        }
+        islandView = null
+
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
