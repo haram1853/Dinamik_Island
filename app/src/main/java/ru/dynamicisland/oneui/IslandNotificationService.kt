@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
@@ -14,6 +15,9 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.PlaybackState
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -22,6 +26,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 
 class IslandNotificationService : NotificationListenerService() {
@@ -223,43 +228,146 @@ class IslandNotificationService : NotificationListenerService() {
 
         if (expanded) {
             if (media && first != null) {
+                val controller = activeMediaController(first.packageName)
+                val metadata = controller?.metadata
+                val trackTitle = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: first.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+                    ?: "Сейчас играет"
+                val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                    ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                    ?: first.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+                val artwork = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                    ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                    ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+                val details = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(8), 0, dp(3))
+                }
+                val cover = ImageView(this).apply {
+                    if (artwork != null) setImageBitmap(artwork)
+                    else setImageDrawable(first.notification.smallIcon?.loadDrawable(this@IslandNotificationService))
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = rounded(Color.rgb(48, 48, 52), 10)
+                    clipToOutline = true
+                }
+                details.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)))
+                val track = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), 0, 0, 0)
+                }
+                track.addView(TextView(this).apply {
+                    text = trackTitle
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                track.addView(TextView(this).apply {
+                    text = artist
+                    textSize = 10f
+                    setTextColor(Color.LTGRAY)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                details.addView(track, LinearLayout.LayoutParams(0, -2, 1f))
+                root.addView(details, LinearLayout.LayoutParams(-1, dp(62)))
+
+                val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+                val playback = controller?.playbackState
+                if (duration > 0L) {
+                    val seek = SeekBar(this).apply {
+                        max = 1000
+                        progress = ((playback?.position ?: 0L).coerceIn(0L, duration) * 1000L / duration).toInt()
+                        progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                        thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                    }
+                    var userSeeking = false
+                    seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onStartTrackingTouch(bar: SeekBar?) { userSeeking = true }
+                        override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {}
+                        override fun onStopTrackingTouch(bar: SeekBar?) {
+                            userSeeking = false
+                            val target = duration * (bar?.progress ?: 0) / 1000L
+                            try { controller?.transportControls?.seekTo(target) } catch (_: Exception) {}
+                        }
+                    })
+                    root.addView(seek, LinearLayout.LayoutParams(-1, dp(28)))
+                    val time = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    time.addView(TextView(this).apply {
+                        text = formatTime(playback?.position ?: 0L)
+                        textSize = 9f
+                        setTextColor(Color.GRAY)
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    time.addView(TextView(this).apply {
+                        text = "-${formatTime((duration - (playback?.position ?: 0L)).coerceAtLeast(0L))}"
+                        textSize = 9f
+                        setTextColor(Color.GRAY)
+                        gravity = Gravity.END
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    root.addView(time, LinearLayout.LayoutParams(-1, dp(14)))
+                }
+
                 root.addView(View(this).apply { setBackgroundColor(Color.rgb(65, 65, 68)) },
-                    LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(5); bottomMargin = dp(4) })
+                    LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(5) })
                 val actions = first.notification.actions.orEmpty()
                 val controls = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER
                 }
                 val usable = actions.filter { it.actionIntent != null }.take(3)
-                if (usable.isEmpty()) {
+                if (usable.isEmpty() && controller == null) {
                     controls.addView(TextView(this).apply {
-                        text = "Открой приложение, чтобы управлять воспроизведением"
+                        text = "Медиакнопки недоступны в этом приложении"
                         textSize = 10f
                         setTextColor(Color.LTGRAY)
                         gravity = Gravity.CENTER
                     })
                 } else {
-                    usable.forEachIndexed { index, action ->
-                        val label = action.title?.toString().orEmpty()
-                        val glyph = when {
-                            label.contains("next", true) || label.contains("впер", true) -> "»"
-                            label.contains("previous", true) || label.contains("назад", true) -> "«"
-                            label.contains("pause", true) || label.contains("пау", true) -> "Ⅱ"
-                            label.contains("play", true) || label.contains("восп", true) -> "▶"
-                            index == 0 -> "«"
-                            index == 1 -> "▶Ⅱ"
-                            else -> "»"
+                    val prev = TextView(this).apply {
+                        text = "«"
+                        textSize = 23f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        setOnClickListener {
+                            try { controller?.transportControls?.skipToPrevious() } catch (_: Exception) {}
+                            if (controller == null) usable.firstOrNull()?.let { sendIntent(it.actionIntent) }
                         }
-                        controls.addView(TextView(this).apply {
-                            text = glyph
-                            textSize = if (glyph == "▶Ⅱ") 19f else 23f
-                            typeface = Typeface.DEFAULT_BOLD
-                            setTextColor(Color.WHITE)
-                            gravity = Gravity.CENTER
-                            background = rounded(Color.rgb(42, 42, 46), 24)
-                            setOnClickListener { sendIntent(action.actionIntent) }
-                        }, LinearLayout.LayoutParams(dp(48), dp(38)).apply {
-                            marginStart = dp(8); marginEnd = dp(8)
+                    }
+                    val playing = playback?.state == PlaybackState.STATE_PLAYING
+                    val play = TextView(this).apply {
+                        text = if (playing) "Ⅱ" else "▶"
+                        textSize = 20f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        background = rounded(Color.rgb(45, 45, 49), 24)
+                        setOnClickListener {
+                            try {
+                                if (playing) controller?.transportControls?.pause()
+                                else controller?.transportControls?.play()
+                            } catch (_: Exception) {}
+                            if (controller == null) usable.getOrNull(1)?.let { sendIntent(it.actionIntent) }
+                        }
+                    }
+                    val next = TextView(this).apply {
+                        text = "»"
+                        textSize = 23f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        setOnClickListener {
+                            try { controller?.transportControls?.skipToNext() } catch (_: Exception) {}
+                            if (controller == null) usable.lastOrNull()?.let { sendIntent(it.actionIntent) }
+                        }
+                    }
+                    listOf(prev, play, next).forEach { button ->
+                        controls.addView(button, LinearLayout.LayoutParams(dp(52), dp(40)).apply {
+                            marginStart = dp(9); marginEnd = dp(9)
                         })
                     }
                 }
@@ -305,7 +413,7 @@ class IslandNotificationService : NotificationListenerService() {
         params.height = WindowManager.LayoutParams.WRAP_CONTENT
         params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         params.x = 0
-        params.y = 0
+        params.y = -dp(5)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
@@ -337,6 +445,18 @@ class IslandNotificationService : NotificationListenerService() {
         } catch (_: Exception) {
             if (isNew) island = null
         }
+    }
+
+    private fun activeMediaController(packageId: String): MediaController? {
+        return try {
+            getActiveSessions(ComponentName(this, IslandNotificationService::class.java))
+                .firstOrNull { it.packageName == packageId }
+        } catch (_: Exception) { null }
+    }
+
+    private fun formatTime(milliseconds: Long): String {
+        val total = (milliseconds / 1000L).coerceAtLeast(0L)
+        return "%d:%02d".format(total / 60L, total % 60L)
     }
 
     private fun sendIntent(intent: PendingIntent?) {
