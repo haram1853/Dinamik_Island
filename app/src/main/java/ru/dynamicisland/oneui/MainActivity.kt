@@ -137,7 +137,7 @@ class MainActivity : Activity() {
         box.addView(label("ПОВЕДЕНИЕ"))
         box.addView(settingName("Показывать островок"))
         box.addView(choices(listOf("По событиям" to "events", "Всегда" to "always", "Только медиа" to "media"), "display_mode", "events"))
-        box.addView(settingName("Одновременно приложений"))
+        box.addView(settingName("Лимит уведомлений без выбранных приложений"))
         box.addView(choices(listOf("1" to "1", "2" to "2", "3" to "3"), "max_apps", "2", true))
         box.addView(toggle("Показывать уведомления о звонках", false, "show_calls"))
         box.addView(toggle("Плавные анимации", true, "animations"))
