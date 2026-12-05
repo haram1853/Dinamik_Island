@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
+import android.os.Build
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
@@ -35,7 +36,9 @@ class IslandNotificationService : NotificationListenerService() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        registerReceiver(settingsReceiver, IntentFilter("ru.dynamicisland.oneui.SETTINGS_CHANGED"))
+        val filter = IntentFilter("ru.dynamicisland.oneui.SETTINGS_CHANGED")
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(settingsReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(settingsReceiver, filter)
     }
 
     override fun onListenerConnected() {
