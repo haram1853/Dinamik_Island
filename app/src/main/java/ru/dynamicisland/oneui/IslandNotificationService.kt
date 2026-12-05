@@ -75,7 +75,7 @@ class IslandNotificationService : NotificationListenerService() {
     }
 
     private fun trimNotifications() {
-        val max = getSharedPreferences("island_settings", Context.MODE_PRIVATE).getInt("max_apps", 2).coerceIn(1, 2)
+        val max = getSharedPreferences("island_settings", Context.MODE_PRIVATE).getInt("max_apps", 2).coerceIn(1, 3)
         synchronized(activeNotifications) {
             while (activeNotifications.size > max) activeNotifications.remove(activeNotifications.keys.first())
         }
