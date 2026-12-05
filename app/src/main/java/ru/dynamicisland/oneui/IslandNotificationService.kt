@@ -36,7 +36,9 @@ class IslandNotificationService : NotificationListenerService() {
     private val handler = Handler(Looper.getMainLooper())
     private var wm: WindowManager? = null
     private var island: LinearLayout? = null
+    private var islandWindow: LinearLayout? = null
     private var expanded = false
+    private var expandedPackage: String? = null
     private var lastWidth = 0
     private val notifications = LinkedHashMap<String, StatusBarNotification>()
     private val prefs get() = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
@@ -113,8 +115,11 @@ class IslandNotificationService : NotificationListenerService() {
         if (!Settings.canDrawOverlays(this)) { removeNow(); return }
         val mode = prefs.getString("display_mode", "events") ?: "events"
         val max = prefs.getInt("max_apps", 2).coerceIn(1, 3)
+        val chosenApps = prefs.getString("selected_apps", "").orEmpty().split("|").filter { it.isNotBlank() }.take(3)
         val active = synchronized(notifications) {
-            notifications.values.filter { isAllowed(it) && (mode != "media" || isMedia(it)) }.takeLast(max)
+            val available = notifications.values.filter { isAllowed(it) && (mode != "media" || isMedia(it)) }
+            if (chosenApps.isNotEmpty()) chosenApps.mapNotNull { pkg -> available.firstOrNull { it.packageName == pkg } }
+            else available.takeLast(max)
         }
         if (active.isEmpty() && mode != "always") { expanded = false; hide(); return }
 
@@ -132,10 +137,10 @@ class IslandNotificationService : NotificationListenerService() {
             else -> 38
         }
         val animate = prefs.getBoolean("animations", true)
-        val first = active.firstOrNull()
+        val first = active.firstOrNull { it.packageName == expandedPackage } ?: active.firstOrNull()
         val media = first?.let { isMedia(it) } == true
 
-        val isNew = island == null
+        val isNew = islandWindow == null
         val root = island ?: LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -158,6 +163,7 @@ class IslandNotificationService : NotificationListenerService() {
         root.alpha = 1f
         root.setOnClickListener {
             expanded = !expanded
+            if (!expanded) expandedPackage = null
             render()
         }
         root.setOnTouchListener { _, event ->
@@ -404,20 +410,39 @@ class IslandNotificationService : NotificationListenerService() {
             }
         }
 
-        if (active.size > 1 && !expanded) {
-            active.drop(1).forEach { sbn ->
-                val dot = ImageView(this).apply {
-                    setImageDrawable(packageManager.getApplicationIcon(sbn.packageName))
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(42, 42, 45)) }
-                    setPadding(dp(5), dp(5), dp(5), dp(5))
-                }
-                header.addView(dot, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(4) })
+        val shell = islandWindow ?: LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+        shell.removeAllViews()
+        fun appBubble(sbn: StatusBarNotification): View = ImageView(this).apply {
+            try { setImageDrawable(packageManager.getApplicationIcon(sbn.packageName)) } catch (_: Exception) {}
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(190, 34, 38, 45))
+                setStroke(dp(1), Color.argb(85, 255, 255, 255))
+            }
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            elevation = dp(8).toFloat()
+            contentDescription = appName(sbn.packageName)
+            setOnClickListener {
+                expandedPackage = sbn.packageName
+                expanded = true
+                render()
             }
         }
-
-        val targetWidth = dp(if (expanded) 276 else if (first == null) 106 else 140 + (active.size - 1) * 22)
-        val params = (root.layoutParams as? WindowManager.LayoutParams) ?: WindowManager.LayoutParams(
+        if (!expanded && active.size >= 3) {
+            shell.addView(appBubble(active[2]), LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(6) })
+        }
+        shell.addView(root, LinearLayout.LayoutParams(dp(if (expanded) 276 else if (first == null) 106 else 140), -2))
+        if (!expanded && active.size >= 2) {
+            shell.addView(appBubble(active[1]), LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(6) })
+        }
+        val sideCount = if (expanded) 0 else (active.size - 1).coerceIn(0, 2)
+        val targetWidth = dp(if (expanded) 276 else if (first == null) 106 else 140) + sideCount * dp(36)
+        val params = (shell.layoutParams as? WindowManager.LayoutParams) ?: WindowManager.LayoutParams(
             targetWidth, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
@@ -435,23 +460,24 @@ class IslandNotificationService : NotificationListenerService() {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         island = root
+        islandWindow = shell
         try {
             if (isNew) {
-                root.alpha = if (animate) 0.72f else 1f
-                root.scaleX = if (animate) 0.92f else 1f
-                root.scaleY = if (animate) 0.92f else 1f
-                manager.addView(root, params)
-                if (animate) root.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                shell.alpha = if (animate) 0.72f else 1f
+                shell.scaleX = if (animate) 0.92f else 1f
+                shell.scaleY = if (animate) 0.92f else 1f
+                manager.addView(shell, params)
+                if (animate) shell.animate().alpha(1f).scaleX(1f).scaleY(1f)
                     .setInterpolator(smooth).setDuration(380).withLayer().start()
             } else {
-                manager.updateViewLayout(root, params)
+                manager.updateViewLayout(shell, params)
                 if (animate && lastWidth != targetWidth) {
                     ValueAnimator.ofInt(params.width, targetWidth).apply {
                         duration = 380
                         interpolator = smooth
                         addUpdateListener { value ->
                             params.width = value.animatedValue as Int
-                            try { manager.updateViewLayout(root, params) } catch (_: Exception) {}
+                            try { manager.updateViewLayout(shell, params) } catch (_: Exception) {}
                         }
                         start()
                     }
@@ -460,10 +486,10 @@ class IslandNotificationService : NotificationListenerService() {
                     manager.updateViewLayout(root, params)
                 }
                 if (animate) {
-                    root.alpha = 0.88f
-                    root.scaleX = 0.97f
-                    root.scaleY = 0.97f
-                    root.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    shell.alpha = 0.88f
+                    shell.scaleX = 0.97f
+                    shell.scaleY = 0.97f
+                    shell.animate().alpha(1f).scaleX(1f).scaleY(1f)
                         .setInterpolator(smooth).setDuration(320).withLayer().start()
                 }
             }
@@ -500,8 +526,10 @@ class IslandNotificationService : NotificationListenerService() {
     } catch (_: Exception) { "Уведомление" }
 
     private fun hide() {
-        val old = island ?: return
+        val old = islandWindow ?: return
         island = null
+        islandWindow = null
+        expandedPackage = null
         lastWidth = 0
         if (prefs.getBoolean("animations", true)) {
             old.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(220)
@@ -513,8 +541,10 @@ class IslandNotificationService : NotificationListenerService() {
     }
 
     private fun removeNow() {
-        val old = island ?: return
+        val old = islandWindow ?: return
         island = null
+        islandWindow = null
+        expandedPackage = null
         lastWidth = 0
         old.animate().cancel()
         try { wm?.removeViewImmediate(old) } catch (_: Exception) {}
