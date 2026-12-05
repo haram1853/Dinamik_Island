@@ -86,7 +86,7 @@ class IslandNotificationService : NotificationListenerService() {
         if (!Settings.canDrawOverlays(this)) return
         val settings = getSharedPreferences("island_settings", Context.MODE_PRIVATE)
         val mode = settings.getString("show_mode", "notifications") ?: "notifications"
-        val maxApps = settings.getInt("max_apps", 2).coerceIn(1, 2)
+        val maxApps = settings.getInt("max_apps", 2).coerceIn(1, 3)
         val events = synchronized(activeNotifications) {
             activeNotifications.values.filter { sbn ->
                 !isCallNotification(sbn) &&
@@ -155,22 +155,23 @@ class IslandNotificationService : NotificationListenerService() {
         })
         container.addView(pill)
         if (events.size > 1) {
-            val second = events[1]
-            val circle = ImageView(this).apply {
-                setImageDrawable(packageManager.getApplicationIcon(second.packageName))
-                scaleType = ImageView.ScaleType.CENTER_INSIDE
-                setPadding(dp(9), dp(9), dp(9), dp(9))
-                background = GradientDrawable().apply {
-                    setColor(islandColor)
-                    shape = GradientDrawable.OVAL
-                    if (glow > 0) setStroke(dp(1), Color.argb((alpha * glow / 35).coerceAtMost(180), 110, 160, 255))
+            events.drop(1).forEach { second ->
+                val circle = ImageView(this).apply {
+                    setImageDrawable(packageManager.getApplicationIcon(second.packageName))
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    setPadding(dp(9), dp(9), dp(9), dp(9))
+                    background = GradientDrawable().apply {
+                        setColor(islandColor)
+                        shape = GradientDrawable.OVAL
+                        if (glow > 0) setStroke(dp(1), Color.argb((alpha * glow / 35).coerceAtMost(180), 110, 160, 255))
+                    }
+                    elevation = dp(3 + glow).toFloat()
+                    contentDescription = getAppLabel(second.packageName)
                 }
-                elevation = dp(3 + glow).toFloat()
-                contentDescription = getAppLabel(second.packageName)
+                container.addView(circle, LinearLayout.LayoutParams((dp(42) * scale).toInt(), (dp(42) * scale).toInt()).apply {
+                    marginStart = dp(6)
+                })
             }
-            container.addView(circle, LinearLayout.LayoutParams((dp(42) * scale).toInt(), (dp(42) * scale).toInt()).apply {
-                marginStart = dp(6)
-            })
         }
 
         val alignment = settings.getString("island_alignment", "center")
