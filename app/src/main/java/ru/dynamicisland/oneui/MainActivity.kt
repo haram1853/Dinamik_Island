@@ -147,8 +147,13 @@ class MainActivity : Activity() {
         box.addView(slider("island_opacity", 100, 30, 100, "%"))
         box.addView(settingName("Размер"))
         box.addView(slider("island_size", 100, 80, 120, "%"))
-        box.addView(settingName("Положение от верхнего края"))
-        box.addView(slider("island_offset", 4, 0, 60, " dp"))
+        box.addView(settingName("Положение"))
+        box.addView(TextView(this).apply {
+            text = "Закреплено по центру фронтальной камеры"
+            textSize = 12f
+            setTextColor(secondary)
+            setPadding(0, dp(4), 0, dp(8))
+        })
         box.addView(settingName("Скругление"))
         box.addView(choices(listOf("Мягкое" to "soft", "Обычное" to "normal", "Максимальное" to "round"), "corner_style", "round"))
         return box
