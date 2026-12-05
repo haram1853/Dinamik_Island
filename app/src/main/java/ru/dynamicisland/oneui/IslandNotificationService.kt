@@ -24,7 +24,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
@@ -121,8 +121,10 @@ class IslandNotificationService : NotificationListenerService() {
         val opacity = prefs.getInt("island_opacity", 100).coerceIn(30, 100)
         val alpha = opacity * 255 / 100
         // Frosted-glass surface: a translucent milky layer with system blur behind it.
-        val glassAlpha = (alpha * 0.68f).toInt().coerceIn(90, 190)
-        val color = Color.argb(glassAlpha, 246, 248, 252)
+        val glassAlpha = (alpha * 0.62f).toInt().coerceIn(82, 158)
+        // Dark translucent frosted glass, not an opaque white capsule.
+        val color = Color.argb(glassAlpha, 25, 28, 34)
+        val smooth = PathInterpolator(0.20f, 0.80f, 0.20f, 1.0f)
         val scale = prefs.getInt("island_size", 100).coerceIn(80, 120) / 100f
         val corner = when (prefs.getString("corner_style", "round")) {
             "soft" -> 20
@@ -137,7 +139,7 @@ class IslandNotificationService : NotificationListenerService() {
         val root = island ?: LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(17), dp(11), dp(17), dp(11))
+            setPadding(dp(12), dp(7), dp(12), dp(7))
             elevation = dp(10).toFloat()
             clipToPadding = false
             layoutTransition = LayoutTransition().apply {
@@ -147,10 +149,11 @@ class IslandNotificationService : NotificationListenerService() {
         root.removeAllViews()
         root.background = GradientDrawable().apply {
             setColor(color)
-            setStroke(dp(1), Color.argb(150, 255, 255, 255))
+            setStroke(dp(1), Color.argb(72, 255, 255, 255))
             cornerRadius = dp(corner).toFloat()
         }
-        root.minimumHeight = dp(38)
+        root.minimumHeight = dp(32)
+        root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         root.clipToOutline = true
         root.alpha = 1f
         root.setOnClickListener {
@@ -173,7 +176,7 @@ class IslandNotificationService : NotificationListenerService() {
         if (first == null) {
             header.addView(TextView(this).apply {
                 text = "●"
-                setTextColor(Color.rgb(27, 29, 34))
+                setTextColor(Color.rgb(245, 247, 250))
                 textSize = 12f
             })
             header.addView(TextView(this).apply {
@@ -209,7 +212,7 @@ class IslandNotificationService : NotificationListenerService() {
             if (expanded && subtitle.isNotBlank() && subtitle != title) {
                 titleColumn.addView(TextView(this).apply {
                     text = subtitle
-                    setTextColor(Color.rgb(82, 86, 94))
+                    setTextColor(Color.rgb(190, 195, 204))
                     textSize = 9f
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -252,7 +255,7 @@ class IslandNotificationService : NotificationListenerService() {
                 val details = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(4), dp(9), dp(4), dp(5))
+                    setPadding(dp(3), dp(6), dp(3), dp(3))
                 }
                 val cover = ImageView(this).apply {
                     if (artwork != null) setImageBitmap(artwork)
@@ -261,7 +264,7 @@ class IslandNotificationService : NotificationListenerService() {
                     background = rounded(Color.rgb(48, 48, 52), 10)
                     clipToOutline = true
                 }
-                details.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)))
+                details.addView(cover, LinearLayout.LayoutParams(dp(48), dp(48)))
                 val track = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -283,7 +286,7 @@ class IslandNotificationService : NotificationListenerService() {
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 })
                 details.addView(track, LinearLayout.LayoutParams(0, -2, 1f))
-                root.addView(details, LinearLayout.LayoutParams(-1, dp(62)))
+                root.addView(details, LinearLayout.LayoutParams(-1, dp(54)))
 
                 val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
                 val playback = controller?.playbackState
@@ -314,7 +317,7 @@ class IslandNotificationService : NotificationListenerService() {
                     time.addView(TextView(this).apply {
                         text = formatTime(playback?.position ?: 0L)
                         textSize = 9f
-                        setTextColor(Color.rgb(112, 116, 124))
+                        setTextColor(Color.rgb(155, 161, 171))
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     time.addView(TextView(this).apply {
                         text = "-${formatTime((duration - (playback?.position ?: 0L)).coerceAtLeast(0L))}"
@@ -413,7 +416,7 @@ class IslandNotificationService : NotificationListenerService() {
             }
         }
 
-        val targetWidth = dp(if (expanded) 292 else if (first == null) 118 else 154 + (active.size - 1) * 25)
+        val targetWidth = dp(if (expanded) 276 else if (first == null) 106 else 140 + (active.size - 1) * 22)
         val params = (root.layoutParams as? WindowManager.LayoutParams) ?: WindowManager.LayoutParams(
             targetWidth, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -424,7 +427,7 @@ class IslandNotificationService : NotificationListenerService() {
         params.height = WindowManager.LayoutParams.WRAP_CONTENT
         params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         params.x = 0
-        params.y = -dp(12)
+        params.y = -dp(20)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             params.setBlurBehindRadius(dp(26))
         }
@@ -434,16 +437,18 @@ class IslandNotificationService : NotificationListenerService() {
         island = root
         try {
             if (isNew) {
-                root.scaleX = if (animate) 0.88f else 1f
-                root.scaleY = if (animate) 0.88f else 1f
+                root.alpha = if (animate) 0.72f else 1f
+                root.scaleX = if (animate) 0.92f else 1f
+                root.scaleY = if (animate) 0.92f else 1f
                 manager.addView(root, params)
-                if (animate) root.animate().scaleX(1f).scaleY(1f)
-                    .setInterpolator(OvershootInterpolator(0.75f)).setDuration(300).start()
+                if (animate) root.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setInterpolator(smooth).setDuration(380).withLayer().start()
             } else {
                 manager.updateViewLayout(root, params)
                 if (animate && lastWidth != targetWidth) {
                     ValueAnimator.ofInt(params.width, targetWidth).apply {
-                        duration = 190
+                        duration = 380
+                        interpolator = smooth
                         addUpdateListener { value ->
                             params.width = value.animatedValue as Int
                             try { manager.updateViewLayout(root, params) } catch (_: Exception) {}
@@ -455,10 +460,11 @@ class IslandNotificationService : NotificationListenerService() {
                     manager.updateViewLayout(root, params)
                 }
                 if (animate) {
-                    root.scaleX = 0.96f
-                    root.scaleY = 0.96f
-                    root.animate().scaleX(1f).scaleY(1f)
-                        .setInterpolator(OvershootInterpolator(0.75f)).setDuration(300).start()
+                    root.alpha = 0.88f
+                    root.scaleX = 0.97f
+                    root.scaleY = 0.97f
+                    root.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                        .setInterpolator(smooth).setDuration(320).withLayer().start()
                 }
             }
             lastWidth = targetWidth
@@ -499,7 +505,7 @@ class IslandNotificationService : NotificationListenerService() {
         lastWidth = 0
         if (prefs.getBoolean("animations", true)) {
             old.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(220)
-                .setInterpolator(OvershootInterpolator(0.5f))
+                .setInterpolator(PathInterpolator(0.20f, 0.80f, 0.20f, 1.0f))
                 .withEndAction { try { wm?.removeView(old) } catch (_: Exception) {} }.start()
         } else {
             try { wm?.removeView(old) } catch (_: Exception) {}
